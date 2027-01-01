@@ -1,0 +1,22 @@
+node_modules/
+dist/
+qa/
+coverage/
+.local-backup/
+.pages-deploy/
+.env
+.env.*
+!.env.example
+playwright-report/
+test-results/
+*.log
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/
+
+# Local map-processing intermediates; Pages needs map.jpg + terrain-clean.jpg.
+public/assets/map-4096.jpg
+public/assets/map-crop-*.jpg
+public/assets/terrain-preview.jpg
+public/assets/terrain-classes.npy

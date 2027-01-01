@@ -1,0 +1,26 @@
+{
+  "name": "postroy-hren",
+  "private": true,
+  "version": "0.9.0",
+  "type": "module",
+  "description": "Построй хрень — браузерная 3D-песочница: шутер, аэропорт и мастерская чудес.",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "test": "vitest run",
+    "qa": "node scripts/qa-smoke.mjs"
+  },
+  "dependencies": {
+    "@fontsource/manrope": "^5.2.5",
+    "@fontsource/unbounded": "^5.2.5",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.180.0",
+    "playwright-core": "^1.55.0",
+    "typescript": "^5.9.2",
+    "vite": "^7.1.0",
+    "vitest": "^3.2.4"
+  }
+}

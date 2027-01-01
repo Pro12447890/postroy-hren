@@ -1,0 +1,3 @@
+:root { --bg: #07100b; }
+html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: #fff; font-family: 'Manrope', sans-serif; }
+#game-canvas { display: block; width: 100%; height: 100%; }
