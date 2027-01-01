@@ -82,6 +82,10 @@ export class GameWorld {
   readonly projectileTargets: THREE.Object3D[] = [];
   private readonly projectileProxies: THREE.Mesh[] = [];
   private cloudMaterial!: THREE.MeshStandardMaterial;
+  private cloudPuffs?: THREE.InstancedMesh;
+  private cloudMatrices: THREE.Matrix4[] = [];
+  private cloudStarts: number[] = [];
+  private cloudCounts: number[] = [];
   private readonly mapTexture: THREE.Texture;
   private elapsed = 0;
   private readonly startTime = 0.28;
@@ -117,12 +121,18 @@ export class GameWorld {
         void main(){
           float h=clamp(vWorld.y*0.5+0.5,0.0,1.0);
           vec3 nightTop=vec3(0.015,0.035,0.105), nightHorizon=vec3(0.075,0.12,0.24);
-          vec3 dayTop=vec3(0.12,0.53,0.94), dayHorizon=vec3(0.57,0.81,0.96);
+          vec3 dayTop=vec3(0.09,0.38,0.76), dayHorizon=vec3(0.76,0.84,0.91);
           vec3 top=mix(nightTop,dayTop,uDay); vec3 horizon=mix(nightHorizon,dayHorizon,uDay);
-          vec3 c=mix(horizon,top,pow(h,0.56));
+          vec3 c=mix(horizon,top,pow(h,0.48));
+          vec3 cloudBand=vec3(0.18,0.23,0.32);
+          c=mix(cloudBand,c,smoothstep(0.002,0.14,abs(vWorld.y)));
+          float broadHaze=exp(-abs(vWorld.y)*22.0);
+          c=mix(c,vec3(0.93,0.82,0.66),broadHaze*uSunset*0.28);
           float band=smoothstep(0.45,0.84,1.0-abs(vWorld.y-0.08));
-          c=mix(c,vec3(1.0,0.34,0.15),band*uSunset*0.75);
-          float haze=pow(max(0.0,1.0-abs(vWorld.y)),9.0); c+=vec3(0.19,0.34,0.4)*haze*uDay;
+          c=mix(c,vec3(1.0,0.4,0.23),band*uSunset*0.68);
+          float haze=pow(max(0.0,1.0-abs(vWorld.y)),11.0); c+=vec3(0.13,0.22,0.28)*haze*uDay;
+          float zenith=pow(max(0.0,vWorld.y),2.2);
+          c+=vec3(0.08,0.13,0.21)*zenith*uDay;
           gl_FragColor=vec4(c,1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -366,9 +376,9 @@ export class GameWorld {
       }
     }
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x493a2b, roughness: 1 });
-    const crownMat = new THREE.MeshStandardMaterial({ color: 0x164e28, roughness: 0.95, flatShading: true });
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0x1f5137, roughness: 0.95, flatShading: false });
     this.addInstances(new THREE.CylinderGeometry(1.1, 2.2, 12, 5), trunkMat, trunks);
-    this.addInstances(new THREE.IcosahedronGeometry(1, 1), crownMat, crowns);
+    this.addInstances(new THREE.SphereGeometry(1, 10, 8), crownMat, crowns);
   }
 
   private makeFields() {
@@ -394,16 +404,16 @@ export class GameWorld {
   private makeClouds() {
     const random = seeded(202612);
     this.cloudMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 1,
+      color: 0xd7e8f2,
+      roughness: 0.96,
       metalness: 0,
-      transparent: true,
-      opacity: 0.76,
+      transparent: false,
+      flatShading: false,
       depthWrite: false,
-      flatShading: true,
     });
-    const cloudGeo = new THREE.IcosahedronGeometry(1, 2);
-    const puffTransform = new THREE.Object3D();
+    const cloudGeo = new THREE.SphereGeometry(1, 12, 8);
+    cloudGeo.scale(1.03, 0.72, 1.08);
+    const cloudMatrices: THREE.Matrix4[] = [];
     for (let i = 0; i < 96; i++) {
       const group = new THREE.Group();
       const x = (random() - 0.5) * 3900;
@@ -412,25 +422,38 @@ export class GameWorld {
       group.position.set(x, y, z);
       const size = 35 + random() * 58;
       const blobs = 4 + Math.floor(random() * 4);
+      this.cloudStarts.push(cloudMatrices.length);
+      this.cloudCounts.push(blobs);
       for (let b = 0; b < blobs; b++) {
-        puffTransform.position.set((random() - 0.5) * size * 1.4, random() * size * 0.2, (random() - 0.5) * size * 0.86);
-        puffTransform.scale.set(size * (0.68 + random() * 0.75), size * (0.32 + random() * 0.34), size * (0.4 + random() * 0.5));
+        const puffTransform = new THREE.Object3D();
+        puffTransform.position.set((random() - 0.5) * size * 1.4, size * (0.18 + random() * 0.18), (random() - 0.5) * size * 0.86);
+        puffTransform.scale.set(size * (0.49 + random() * 0.44), size * (0.44 + random() * 0.22), size * (0.46 + random() * 0.38));
+        puffTransform.rotation.set((random() - 0.5) * 0.2, random() * Math.PI, (random() - 0.5) * 0.2);
         puffTransform.updateMatrix();
-        const cloud = group.children[0] as THREE.InstancedMesh | undefined;
-        if (cloud) cloud.setMatrixAt(b, puffTransform.matrix);
-        else {
-          const instanced = new THREE.InstancedMesh(cloudGeo, this.cloudMaterial, blobs);
-          instanced.castShadow = false;
-          instanced.receiveShadow = false;
-          instanced.setMatrixAt(b, puffTransform.matrix);
-          group.add(instanced);
-        }
+        cloudMatrices.push(puffTransform.matrix.clone());
       }
-      (group.children[0] as THREE.InstancedMesh).instanceMatrix.needsUpdate = true;
       group.userData.drift = 1.2 + random() * 3.8;
       this.cloudGroups.push(group);
-      this.scene.add(group);
     }
+    const cloud = new THREE.InstancedMesh(cloudGeo, this.cloudMaterial, cloudMatrices.length);
+    cloud.name = 'Сглаженные облачные кластеры';
+    cloud.castShadow = false;
+    cloud.receiveShadow = false;
+    cloud.frustumCulled = false;
+    let index = 0;
+    for (let c = 0; c < this.cloudGroups.length; c++) {
+      const group = this.cloudGroups[c];
+      const root = new THREE.Matrix4().makeTranslation(group.position.x, group.position.y, group.position.z);
+      const count = this.cloudCounts[c];
+      for (let i = 0; i < count; i++, index++) {
+        cloud.setMatrixAt(index, new THREE.Matrix4().multiplyMatrices(root, cloudMatrices[index]));
+        cloud.setColorAt(index, new THREE.Color().setHSL(0.56, 0.17, 0.84 + random() * 0.12));
+      }
+    }
+    cloud.instanceMatrix.needsUpdate = true;
+    this.cloudMatrices = cloudMatrices;
+    this.cloudPuffs = cloud;
+    this.scene.add(cloud);
   }
 
   private makeStars() {
@@ -527,6 +550,20 @@ export class GameWorld {
       cloud.position.x += Math.min(dt, 0.1) * Number(cloud.userData.drift ?? 1.2);
       if (cloud.position.x > WORLD_HALF + 140) cloud.position.x = -WORLD_HALF - 140;
     }
+    if (this.cloudPuffs) {
+      const root = new THREE.Matrix4();
+      const combined = new THREE.Matrix4();
+      for (let c = 0; c < this.cloudGroups.length; c++) {
+        const group = this.cloudGroups[c];
+        root.makeTranslation(group.position.x, group.position.y, group.position.z);
+        const start = this.cloudStarts[c];
+        for (let i = 0; i < this.cloudCounts[c]; i++) {
+          const index = start + i;
+          this.cloudPuffs.setMatrixAt(index, combined.multiplyMatrices(root, this.cloudMatrices[index]));
+        }
+      }
+      this.cloudPuffs.instanceMatrix.needsUpdate = true;
+    }
     return environment;
   }
 
@@ -537,6 +574,14 @@ export class GameWorld {
   dispose() {
     window.removeEventListener('resize', this.handleResize);
     this.mapTexture.dispose();
+    if (this.cloudPuffs) {
+      this.scene.remove(this.cloudPuffs);
+      this.cloudPuffs.geometry.dispose();
+    }
+    for (const cloud of this.cloudGroups) {
+      this.scene.remove(cloud);
+    }
+    this.cloudMaterial.dispose();
     for (const mesh of this.projectileProxies) {
       this.scene.remove(mesh);
       mesh.geometry.dispose();

@@ -61,10 +61,12 @@ type Projectile = {
   spin: THREE.Vector3;
 };
 
-type ImpactParticle = { mesh: THREE.Mesh; velocity: THREE.Vector3; remaining: number };
+type ImpactParticle = { velocity: THREE.Vector3; remaining: number; position: THREE.Vector3 };
 const MAX_IMPACT_PARTICLES = 80;
 
 const MODE_LABEL: Record<FireMode, string> = { single: 'ОДИНОЧНЫЙ', burst: 'ОЧЕРЕДЬ', auto: 'АВТО' };
+const RTX_EGG_GEOMETRY = new THREE.SphereGeometry(0.28, 10, 7);
+const RTX_EGG_MATERIAL = new THREE.MeshBasicMaterial({ color: 0xffd992 });
 
 export class WeaponSystem {
   readonly mount = new THREE.Group();
@@ -81,6 +83,8 @@ export class WeaponSystem {
   private readonly muzzleLight = new THREE.PointLight(0xffa548, 0, 5);
   private readonly projectiles: Projectile[] = [];
   private readonly impactParticles: ImpactParticle[] = [];
+  private readonly impactMesh: THREE.InstancedMesh;
+  private readonly impactDummy = new THREE.Object3D();
   private readonly fireQueue: WeaponId[] = [];
   private readonly shotRay = new THREE.Raycaster();
   private readonly dummy = new THREE.Object3D();
@@ -109,6 +113,9 @@ export class WeaponSystem {
     this.makeDM72();
     this.makeRTX();
     this.makePotatnik();
+    this.impactMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.09, 0), new THREE.MeshBasicMaterial({ color: 0xffb869 }), MAX_IMPACT_PARTICLES);
+    this.impactMesh.count = 0;
+    this.scene.add(this.impactMesh);
     this.switchWeapon('dm72', true);
     this.scene.add(this.shellGroup);
     this.shellGroup.visible = false;
@@ -358,7 +365,8 @@ export class WeaponSystem {
       mesh = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffcf78 }));
       gravity = 0.6;
     } else if (id === 'rtx') {
-      mesh = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffd992, roughness: 0.28, emissive: 0x6a3d08, emissiveIntensity: 0.13 }));
+      // Reuse prebuilt light-weight projectile resources: no shader compilation or GPU allocation on the first egg shot.
+      mesh = new THREE.Mesh(RTX_EGG_GEOMETRY, RTX_EGG_MATERIAL);
     } else {
       mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.23, 0), new THREE.MeshStandardMaterial({ color: 0x9d7340, roughness: 0.94, flatShading: true }));
     }
@@ -490,13 +498,17 @@ export class WeaponSystem {
         this.onImpact?.(projectile.kind, at);
         if (projectile.kind !== 'dm72') this.makeImpact(at, projectile.kind);
         this.scene.remove(projectile.mesh);
-        projectile.mesh.geometry.dispose();
-        (projectile.mesh.material as THREE.Material).dispose();
+        if (projectile.kind !== 'rtx') {
+          projectile.mesh.geometry.dispose();
+          (projectile.mesh.material as THREE.Material).dispose();
+        }
         this.projectiles.splice(i, 1);
       } else if (projectile.life <= 0) {
         this.scene.remove(projectile.mesh);
-        projectile.mesh.geometry.dispose();
-        (projectile.mesh.material as THREE.Material).dispose();
+        if (projectile.kind !== 'rtx') {
+          projectile.mesh.geometry.dispose();
+          (projectile.mesh.material as THREE.Material).dispose();
+        }
         this.projectiles.splice(i, 1);
       }
     }
@@ -520,15 +532,12 @@ export class WeaponSystem {
   }
 
   private makeImpact(position: THREE.Vector3, id: WeaponId) {
-    const color = id === 'rtx' ? 0xffb869 : 0x995c2a;
     for (let i = 0; i < 4 && this.impactParticles.length < MAX_IMPACT_PARTICLES; i++) {
-      const particle = new THREE.Mesh(new THREE.IcosahedronGeometry(0.09, 0), new THREE.MeshBasicMaterial({ color }));
-      particle.position.copy(position);
       const direction = new THREE.Vector3(Math.random() - 0.5, Math.random(), Math.random() - 0.5).normalize();
       const velocity = direction.multiplyScalar(2.5 + Math.random() * 4.5);
-      this.scene.add(particle);
-      this.impactParticles.push({ mesh: particle, velocity, remaining: 0.28 + Math.random() * 0.12 });
+      this.impactParticles.push({ position: position.clone(), velocity, remaining: 0.28 + Math.random() * 0.12 });
     }
+    this.syncImpactParticles();
   }
 
   private updateImpactParticles(dt: number) {
@@ -536,29 +545,38 @@ export class WeaponSystem {
       const particle = this.impactParticles[i];
       particle.remaining -= dt;
       if (particle.remaining <= 0) {
-        this.scene.remove(particle.mesh);
-        particle.mesh.geometry.dispose();
-        (particle.mesh.material as THREE.Material).dispose();
         this.impactParticles.splice(i, 1);
-        continue;
+      } else {
+        particle.velocity.y -= 7 * dt;
+        particle.position.addScaledVector(particle.velocity, dt);
       }
-      particle.velocity.y -= 7 * dt;
-      particle.mesh.position.addScaledVector(particle.velocity, dt);
-      particle.mesh.scale.setScalar(Math.min(1, particle.remaining / 0.13));
     }
+    this.syncImpactParticles();
+  }
+
+  private syncImpactParticles() {
+    this.impactMesh.count = this.impactParticles.length;
+    for (let i = 0; i < this.impactParticles.length; i++) {
+      const particle = this.impactParticles[i];
+      this.impactDummy.position.copy(particle.position);
+      this.impactDummy.scale.setScalar(Math.min(1, particle.remaining / 0.13));
+      this.impactDummy.updateMatrix();
+      this.impactMesh.setMatrixAt(i, this.impactDummy.matrix);
+    }
+    this.impactMesh.instanceMatrix.needsUpdate = true;
   }
 
   dispose() {
     for (const projectile of this.projectiles) {
       this.scene.remove(projectile.mesh);
-      projectile.mesh.geometry.dispose();
-      (projectile.mesh.material as THREE.Material).dispose();
+      if (projectile.kind !== 'rtx') {
+        projectile.mesh.geometry.dispose();
+        (projectile.mesh.material as THREE.Material).dispose();
+      }
     }
-    for (const particle of this.impactParticles) {
-      this.scene.remove(particle.mesh);
-      particle.mesh.geometry.dispose();
-      (particle.mesh.material as THREE.Material).dispose();
-    }
+    this.scene.remove(this.impactMesh);
+    this.impactMesh.geometry.dispose();
+    (this.impactMesh.material as THREE.Material).dispose();
     this.impactParticles.length = 0;
     this.scene.remove(this.shellGroup);
     this.camera.remove(this.mount);

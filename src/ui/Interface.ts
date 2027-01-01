@@ -51,7 +51,7 @@ export class GameInterface {
   private gameStarted = false;
   private _sensitivity = 1;
   private _volume = 0.58;
-  private _quality = 'high';
+  private _quality = 'balanced';
 
   constructor(root: HTMLElement, hooks: UIHooks) {
     this.root = root;

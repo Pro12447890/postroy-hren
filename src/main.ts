@@ -102,7 +102,7 @@ function requestLock() {
 }
 
 function applyQuality(level: string, announce = true) {
-  const pixelRatio = level === 'ultra' ? 1.35 : level === 'balanced' ? 0.85 : 1.1;
+  const pixelRatio = level === 'ultra' ? 1.35 : level === 'balanced' ? 0.8 : 1;
   world.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelRatio));
   world.renderer.shadowMap.enabled = level !== 'balanced';
   if (announce && ui.started) ui.toast(`Качество: ${level === 'ultra' ? '«а потянет?»' : level === 'balanced' ? 'разумно' : 'красиво'}`);

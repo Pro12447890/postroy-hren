@@ -71,6 +71,38 @@ describe('WeaponSystem', () => {
     expect(changes).toEqual([{ ammo: WEAPON_AMMO_CAPACITY.rtx, id: 'rtx' }]);
   });
 
+  it('handles repeated RTX egg impacts through the bounded instanced effect pool', () => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 100);
+    camera.position.set(0, 4, 0);
+    camera.lookAt(0, 4, -1);
+    camera.updateMatrixWorld(true);
+    const target = new THREE.Mesh(new THREE.BoxGeometry(8, 8, 1), new THREE.MeshBasicMaterial());
+    target.position.set(0, 4, -5);
+    scene.add(target);
+    const player = { avatar: new THREE.Group(), inputState: { moving: false }, projectileTargets: [target] } as unknown as PlayerController;
+    const weapons = new WeaponSystem(camera, scene, player);
+    systems.push(weapons);
+    weapons.switchWeapon('rtx', true);
+    let impacts = 0;
+    let peakParticles = 0;
+    weapons.onImpact = id => { if (id === 'rtx') impacts++; };
+
+    for (let shot = 0; shot < 8; shot++) {
+      weapons.trigger(true);
+      for (let frame = 0; frame < 35; frame++) {
+        weapons.update(0.05);
+        const effect = scene.children.find(child => child instanceof THREE.InstancedMesh);
+        if (effect instanceof THREE.InstancedMesh) peakParticles = Math.max(peakParticles, effect.count);
+      }
+      weapons.refill();
+    }
+
+    expect(impacts).toBeGreaterThanOrEqual(8);
+    expect(peakParticles).toBeGreaterThan(0);
+    expect(peakParticles).toBeLessThanOrEqual(80);
+  });
+
   it('preserves spent ammunition independently when switching weapons', () => {
     const weapons = createWeapons();
     weapons.switchWeapon('rtx', true);
