@@ -62,7 +62,7 @@ pnpm run qa
 VITE_BASE_PATH=/postroy-hren/ pnpm run build
 ```
 
-Затем содержимое `dist/` публикуется в корень ветки `gh-pages`. Ожидаемый адрес: <https://pro12447890.github.io/postroy-hren/>.
+Затем содержимое `dist/` публикуется в корень ветки `gh-pages`; URL сайта виден на вкладке GitHub Pages в настройках репозитория.
 
 ## Файлы и дальнейший перенос
 
