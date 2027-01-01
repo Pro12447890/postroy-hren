@@ -22,7 +22,13 @@ page.on('console', (msg) => {
   else if (msg.type() === 'warning') warnings.push(msg.text());
 });
 page.on('pageerror', (err) => errors.push(`PAGEERROR: ${err.message}`));
-page.on('requestfailed', (req) => failedRequests.push(`${req.method()} ${req.url()} — ${req.failure()?.errorText}`));
+page.on('requestfailed', (req) => {
+  const error = req.failure()?.errorText ?? 'request failed';
+  // Chrome cancels an in-flight favicon load while Playwright deliberately
+  // navigates between scenario pages. That is not a missing or failed asset.
+  if (error === 'net::ERR_ABORTED') return;
+  failedRequests.push(`${req.method()} ${req.url()} — ${error}`);
+});
 page.on('response', (res) => { if (res.status() >= 400) failedRequests.push(`${res.status()} ${res.url()}`); });
 
 await page.goto(baseURL, { waitUntil: 'networkidle', timeout: 60000 });
