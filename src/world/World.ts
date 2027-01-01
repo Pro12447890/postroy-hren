@@ -79,6 +79,8 @@ export class GameWorld {
   readonly stars: THREE.Points;
   readonly skyMaterial: THREE.ShaderMaterial;
   readonly colliders: THREE.Box3[] = [];
+  readonly projectileTargets: THREE.Object3D[] = [];
+  private readonly projectileProxies: THREE.Mesh[] = [];
   private cloudMaterial!: THREE.MeshStandardMaterial;
   private readonly mapTexture: THREE.Texture;
   private elapsed = 0;
@@ -94,7 +96,7 @@ export class GameWorld {
       stencil: false,
       depth: true,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -136,7 +138,7 @@ export class GameWorld {
     this.sun = new THREE.DirectionalLight(0xfff1d7, 2.9);
     this.sun.position.set(-1200, 1600, -1400);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(1536, 1536);
     this.sun.shadow.camera.left = -190;
     this.sun.shadow.camera.right = 190;
     this.sun.shadow.camera.top = 190;
@@ -159,13 +161,15 @@ export class GameWorld {
     ground.receiveShadow = true;
     ground.position.y = -0.16;
     this.scene.add(ground);
-
     this.makeMapStructures();
     this.makeForest();
     this.makeFields();
     this.makeClouds();
     this.stars = this.makeStars();
     this.scene.add(this.playerRoot);
+    this.makeCollisionProxy(-700, 0, 1160, 53, 14, 42);
+    this.makeCollisionProxy(-305, 0, 1154, 24, 58, 24);
+    this.makeCollisionProxy(-776, 0, 1154, 225, 27, 92);
     this.makeAirport();
     this.handleResize();
     window.addEventListener('resize', this.handleResize);
@@ -460,6 +464,27 @@ export class GameWorld {
     this.scene.add(mesh);
   }
 
+  /** Sparse invisible proxy geometry: detailed instanced foliage/clouds never take part in projectile rays. */
+  private makeCollisionProxy(x: number, y: number, z: number, width: number, height: number, depth: number) {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(width, height, depth),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }),
+    );
+    mesh.position.set(x, y + height / 2, z);
+    mesh.name = 'projectile-collider';
+    this.projectileProxies.push(mesh);
+    this.projectileTargets.push(mesh);
+    this.scene.add(mesh);
+  }
+
+  addProjectileTarget(target: THREE.Object3D) {
+    if (!this.projectileTargets.includes(target)) this.projectileTargets.push(target);
+  }
+  removeProjectileTarget(target: THREE.Object3D) {
+    const index = this.projectileTargets.indexOf(target);
+    if (index >= 0) this.projectileTargets.splice(index, 1);
+  }
+
   private addBox(group: THREE.Group, size: [number, number, number], position: [number, number, number], material: THREE.Material, castShadow: boolean) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
     mesh.position.set(...position);
@@ -512,6 +537,11 @@ export class GameWorld {
   dispose() {
     window.removeEventListener('resize', this.handleResize);
     this.mapTexture.dispose();
+    for (const mesh of this.projectileProxies) {
+      this.scene.remove(mesh);
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    }
     this.renderer.dispose();
   }
 }

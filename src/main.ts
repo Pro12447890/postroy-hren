@@ -33,6 +33,7 @@ try {
 const player = new PlayerController(world);
 const weapons = new WeaponSystem(world.camera, world.scene, player);
 const workshop = new VehicleWorkshop(world.scene);
+world.addProjectileTarget(workshop.root);
 let workshopPanel: WorkshopPanel | undefined;
 
 const ui = new GameInterface(uiRoot, {
@@ -101,7 +102,7 @@ function requestLock() {
 }
 
 function applyQuality(level: string, announce = true) {
-  const pixelRatio = level === 'ultra' ? 1.85 : level === 'balanced' ? 1 : 1.5;
+  const pixelRatio = level === 'ultra' ? 1.35 : level === 'balanced' ? 0.85 : 1.1;
   world.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelRatio));
   world.renderer.shadowMap.enabled = level !== 'balanced';
   if (announce && ui.started) ui.toast(`Качество: ${level === 'ultra' ? '«а потянет?»' : level === 'balanced' ? 'разумно' : 'красиво'}`);
@@ -220,6 +221,7 @@ window.addEventListener('beforeunload', () => {
   player.dispose();
   weapons.dispose();
   workshop.dispose();
+  world.removeProjectileTarget(workshop.root);
   world.dispose();
   ui.dispose();
   document.removeEventListener('pointerlockchange', pointerLockChange);

@@ -71,6 +71,7 @@ export class PlayerController {
   private readonly moveScratch = new THREE.Vector3();
   private readonly flatForward = new THREE.Vector3();
   private readonly flatRight = new THREE.Vector3();
+  get projectileTargets() { return this.world?.projectileTargets ?? []; }
   private readonly pointerLockChange = () => {
     this.inputState.locked = document.pointerLockElement === this.world.renderer.domElement;
   };

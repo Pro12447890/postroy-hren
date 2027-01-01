@@ -61,6 +61,9 @@ type Projectile = {
   spin: THREE.Vector3;
 };
 
+type ImpactParticle = { mesh: THREE.Mesh; velocity: THREE.Vector3; remaining: number };
+const MAX_IMPACT_PARTICLES = 80;
+
 const MODE_LABEL: Record<FireMode, string> = { single: 'ОДИНОЧНЫЙ', burst: 'ОЧЕРЕДЬ', auto: 'АВТО' };
 
 export class WeaponSystem {
@@ -77,6 +80,7 @@ export class WeaponSystem {
   private readonly muzzle = new THREE.Group();
   private readonly muzzleLight = new THREE.PointLight(0xffa548, 0, 5);
   private readonly projectiles: Projectile[] = [];
+  private readonly impactParticles: ImpactParticle[] = [];
   private readonly fireQueue: WeaponId[] = [];
   private readonly shotRay = new THREE.Raycaster();
   private readonly dummy = new THREE.Object3D();
@@ -480,7 +484,7 @@ export class WeaponSystem {
       const floorHit = projectile.mesh.position.y <= 0.12;
       this.shotRay.set(old, projectile.velocity.clone().normalize());
       this.shotRay.far = old.distanceTo(projectile.mesh.position) + 0.1;
-      const scenery = this.shotRay.intersectObjects(this.scene.children, true).find((hit) => hit.object !== projectile.mesh && hit.object !== this.player.avatar && hit.object.parent !== this.player.avatar && hit.distance > 0.06 && !this.projectiles.some((other) => other.mesh === hit.object));
+      const scenery = this.shotRay.intersectObjects(this.player.projectileTargets ?? [], true).find((hit) => hit.distance > 0.06);
       if (floorHit || scenery) {
         const at = scenery?.point ?? projectile.mesh.position.clone();
         this.onImpact?.(projectile.kind, at);
@@ -496,6 +500,8 @@ export class WeaponSystem {
         this.projectiles.splice(i, 1);
       }
     }
+
+    this.updateImpactParticles(dt);
 
     this.flashTimer = Math.max(0, this.flashTimer - dt);
     this.muzzleLight.intensity = this.flashTimer > 0 ? this.muzzleLight.intensity * 0.81 : 0;
@@ -515,30 +521,30 @@ export class WeaponSystem {
 
   private makeImpact(position: THREE.Vector3, id: WeaponId) {
     const color = id === 'rtx' ? 0xffb869 : 0x995c2a;
-    const geo = new THREE.IcosahedronGeometry(0.11, 0);
-    const mat = new THREE.MeshBasicMaterial({ color });
-    for (let i = 0; i < 5; i++) {
-      const particle = new THREE.Mesh(geo, mat.clone());
+    for (let i = 0; i < 4 && this.impactParticles.length < MAX_IMPACT_PARTICLES; i++) {
+      const particle = new THREE.Mesh(new THREE.IcosahedronGeometry(0.09, 0), new THREE.MeshBasicMaterial({ color }));
       particle.position.copy(position);
       const direction = new THREE.Vector3(Math.random() - 0.5, Math.random(), Math.random() - 0.5).normalize();
-      const velocity = direction.multiplyScalar(3 + Math.random() * 7);
-      const life = 0.25 + Math.random() * 0.25;
+      const velocity = direction.multiplyScalar(2.5 + Math.random() * 4.5);
       this.scene.add(particle);
-      const start = performance.now();
-      const tick = () => {
-        const age = (performance.now() - start) / 1000;
-        if (age >= life) {
-          this.scene.remove(particle);
-          particle.geometry.dispose();
-          (particle.material as THREE.Material).dispose();
-          return;
-        }
-        velocity.y -= 8 / 60;
-        particle.position.addScaledVector(velocity, 1 / 60);
-        particle.scale.setScalar(1 - age / life);
-        requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
+      this.impactParticles.push({ mesh: particle, velocity, remaining: 0.28 + Math.random() * 0.12 });
+    }
+  }
+
+  private updateImpactParticles(dt: number) {
+    for (let i = this.impactParticles.length - 1; i >= 0; i--) {
+      const particle = this.impactParticles[i];
+      particle.remaining -= dt;
+      if (particle.remaining <= 0) {
+        this.scene.remove(particle.mesh);
+        particle.mesh.geometry.dispose();
+        (particle.mesh.material as THREE.Material).dispose();
+        this.impactParticles.splice(i, 1);
+        continue;
+      }
+      particle.velocity.y -= 7 * dt;
+      particle.mesh.position.addScaledVector(particle.velocity, dt);
+      particle.mesh.scale.setScalar(Math.min(1, particle.remaining / 0.13));
     }
   }
 
@@ -548,6 +554,12 @@ export class WeaponSystem {
       projectile.mesh.geometry.dispose();
       (projectile.mesh.material as THREE.Material).dispose();
     }
+    for (const particle of this.impactParticles) {
+      this.scene.remove(particle.mesh);
+      particle.mesh.geometry.dispose();
+      (particle.mesh.material as THREE.Material).dispose();
+    }
+    this.impactParticles.length = 0;
     this.scene.remove(this.shellGroup);
     this.camera.remove(this.mount);
     this.audio?.close();
